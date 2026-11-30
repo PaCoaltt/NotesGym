@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useId, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { X } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -40,11 +40,25 @@ export default function AddGradeModal({ onClose, onSuccess, editingNote, grading
   const [forecastId, setForecastId] = useState(editingNote?.gradeForecastId || "");
   const [forecastError, setForecastError] = useState(false);
   const client = useQueryClient();
-  const { data: forecasts = [], accountId } = useGradeForecasts();
+  const { data: forecasts = [], accountId, isPending: forecastsLoading, isError: forecastsFailed, refetch: reloadForecasts } = useGradeForecasts();
+  const forecastHelpId = useId();
   const forecastText = gradeForecastTranslations[language] || gradeForecastTranslations.fr;
   const today = schoolDate();
-  const availableForecasts = forecasts.filter(forecast => forecast.date <= today &&
-    (!forecast.noteId || forecast.noteId === editingNote?.id)).sort((a, b) => b.date.localeCompare(a.date));
+  const candidates = forecasts.filter(forecast => !forecast.noteId || forecast.noteId === editingNote?.id)
+    .sort((a, b) => b.date.localeCompare(a.date));
+  const availableForecasts = candidates.filter(forecast => forecast.date <= today);
+  const nextForecast = candidates.findLast(forecast => forecast.date > today);
+  const noLinkChoices = !availableForecasts.length && !forecastId;
+  let forecastHelp;
+  if (noLinkChoices) {
+    if (forecastsLoading) forecastHelp = forecastText.loading;
+    else if (forecastsFailed) forecastHelp = forecastText.loadError;
+    else if (nextForecast) {
+      const date = new Intl.DateTimeFormat(language || "fr", { dateStyle: "medium", timeZone: "UTC" })
+        .format(new Date(nextForecast.date));
+      forecastHelp = forecastText.nextLinkDate.replace("{date}", date);
+    } else forecastHelp = forecasts.length ? forecastText.allLinked : forecastText.empty;
+  }
 
   const selectForecast = (id) => {
     setForecastId(id);
@@ -159,18 +173,25 @@ export default function AddGradeModal({ onClose, onSuccess, editingNote, grading
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-5">
-          {(availableForecasts.length > 0 || forecastId) && <label className="block text-sm font-medium text-slate-700">
-            {forecastText.link}
-            <select value={forecastId} onChange={event => selectForecast(event.target.value)}
-              className="mt-1 block min-h-11 w-full rounded-xl border border-slate-300 bg-[#e0e5eb] px-3 py-2">
-              <option value="">{forecastText.none}</option>
-              {forecastId && !availableForecasts.some(forecast => forecast.id === forecastId) &&
-                <option value={forecastId} disabled>{formData.nom_evaluation || forecastText.link}</option>}
-              {availableForecasts.map(forecast => <option value={forecast.id} key={forecast.id}>
-                {forecast.subject} · {forecast.name} · {forecast.date} · {forecast.year}
-              </option>)}
-            </select>
-          </label>}
+          <div>
+            <label className="block text-sm font-medium text-slate-700">
+              {forecastText.link}
+              <select value={forecastId} onChange={event => selectForecast(event.target.value)}
+                disabled={noLinkChoices} aria-describedby={forecastHelp ? forecastHelpId : undefined}
+                className="mt-1 block min-h-11 w-full rounded-xl border border-slate-300 bg-[#e0e5eb] px-3 py-2 disabled:text-slate-500">
+                <option value="">{forecastText.none}</option>
+                {forecastId && !availableForecasts.some(forecast => forecast.id === forecastId) &&
+                  <option value={forecastId} disabled>{formData.nom_evaluation || forecastText.link}</option>}
+                {availableForecasts.map(forecast => <option value={forecast.id} key={forecast.id}>
+                  {forecast.subject} · {forecast.name} · {forecast.date} · {forecast.year}
+                </option>)}
+              </select>
+            </label>
+            {forecastHelp && <p id={forecastHelpId} role="status" className="mt-1 text-sm text-slate-600">{forecastHelp}</p>}
+            {noLinkChoices && forecastsFailed && <button type="button" onClick={() => reloadForecasts()} className="mt-1 text-sm font-semibold text-slate-700 underline">
+              {forecastText.retry}
+            </button>}
+          </div>
           {forecastError && <p role="alert" className="text-sm text-red-800">{forecastText.linkError}</p>}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             <div>

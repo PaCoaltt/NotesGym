@@ -63,7 +63,7 @@ const AuthenticatedApp = () => {
         {hasMobileNav && <MobileBottomNav />}
         </div>
       </LayoutWrapper>
-      <PatchNotesPopup user={user} />
+      {user?.id && <PatchNotesPopup key={user.id} userId={user.id} />}
     </>
   );
 };

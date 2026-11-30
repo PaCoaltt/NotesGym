@@ -16,7 +16,7 @@ try {
   const context=await browser.newContext({viewport:{width,height:900}});
   const login=await context.request.post(base+'/api/auth/login',{data:{email,password:'test-only'}});assert.equal(login.status(),200);
   const user=(await login.json()).user;
-  await context.addInitScript(id=>{localStorage.setItem('notesgym_language','fr');localStorage.setItem('notesgym_patch_navigation-ux-update_'+id,'1');history.replaceState({usr:{filter:{year:'Synced year'}}},'');},user.id);
+  await context.addInitScript(id=>{localStorage.setItem('notesgym_language','fr');localStorage.setItem('notesgym_patch_grade-forecast-tracking_'+id,'1');history.replaceState({usr:{filter:{year:'Synced year'}}},'');},user.id);
   const page=await context.newPage();const errors=[];page.on('pageerror',error=>errors.push(error.message));
   return {context,user,page,errors};
  }

@@ -14,7 +14,7 @@ try {
  for(const viewport of [{width:390,height:844},{width:1440,height:1000}]) {
   const context=await browser.newContext({viewport}); const page=await context.newPage(); const errors=[];
   page.on('pageerror',error=>errors.push(error.message));
-  await context.addInitScript(()=>{localStorage.setItem('notesgym_language','fr');localStorage.setItem('notesgym_patch_navigation-ux-update_qa','1');localStorage.setItem('notesgym_patch_navigation-ux-update_qa-other','1');history.replaceState({usr:{filter:{year:sessionStorage.getItem('qa_target_year') || 'Ma classe actuelle',semester:'Semestre 1'}}},'');});
+  await context.addInitScript(()=>{localStorage.setItem('notesgym_language','fr');localStorage.setItem('notesgym_patch_grade-forecast-tracking_qa','1');localStorage.setItem('notesgym_patch_grade-forecast-tracking_qa-other','1');history.replaceState({usr:{filter:{year:sessionStorage.getItem('qa_target_year') || 'Ma classe actuelle',semester:'Semestre 1'}}},'');});
   let account='qa';
   await page.route('**/api/auth/me',route=>route.fulfill({json:{id:account,email:account+'@example.invalid'}}));
   const accountPlans=new Map();
