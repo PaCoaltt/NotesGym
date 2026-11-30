@@ -1,39 +1,20 @@
 # NotesGym — Self-hosted
 
-## Mise à jour sur le Raspberry Pi 5 (installation existante)
+## Mise à jour sur le Raspberry Pi 5
 
-L'installation de production documentée dans le runbook utilise `/mnt/cloud/notesgym`, le port hôte `8087` et une image Docker construite localement. **Vérifier la configuration réellement déployée avant de lancer les commandes** : le `docker-compose.yml` du dépôt utilise actuellement un volume Docker nommé `notesgym-data` et publie le port `8080`, ce qui peut différer de la configuration locale du Pi.
+Installation déjà migrée vers Auth v2 : conserver dans le fichier local `.env` les paramètres `NOTESGYM_HOST_PORT=8087`, `NOTESGYM_DATA_SOURCE=/mnt/cloud/notesgym/data`, l'URL publique et les paramètres SMTP. Le fichier local `docker-compose.override.yml` peut monter le secret SMTP ; ces deux fichiers sont ignorés par Git. Ne pas modifier le Compose suivi par Git.
 
-### Mise à jour courante (authentification v2 déjà migrée)
+Après une sauvegarde vérifiée des données (service arrêté, puis redémarré), la mise à jour courante est :
 
 ```bash
 cd /mnt/cloud/notesgym
-
-# Contrôler le dépôt, les éventuelles modifications locales et les volumes effectifs
-sudo git status --short
-sudo docker compose config --services
-sudo docker compose ps
-sudo docker inspect "$(sudo docker compose ps -q notesgym)" --format '{{json .Mounts}}'
-
-# Avant la mise à jour : sauvegarder l'intégralité des données persistantes,
-# notamment auth.sqlite, ses fichiers WAL/SHM et les fichiers JSON.
-# Arrêter le service pendant la sauvegarde pour préserver la cohérence SQLite.
-sudo docker compose stop notesgym
-# Effectuer et vérifier la sauvegarde du volume/montage effectivement identifié,
-# puis seulement continuer.
-
-# Récupérer le code et reconstruire l'image locale
 sudo git pull --ff-only
 sudo docker compose up -d --build
-
-# Vérifier le fonctionnement
 sudo docker compose ps
-sudo docker compose logs --tail=100 notesgym
+sudo docker compose logs --tail=50 notesgym
 ```
 
-Après le redémarrage, tester `https://notesgym.lupachat.ch` : connexion, notes, moyennes, simulations et paramètres du compte. Ne **jamais** exécuter `docker compose down -v`, `docker volume prune` ou supprimer/remplacer le dossier de données. Ne pas changer le nom du projet Compose, les volumes, la configuration locale du port `8087` ou les variables SMTP lors d'une simple mise à jour. En cas de modifications locales, résoudre le résultat de `git status` avant `git pull` ; ne pas écraser les fichiers locaux de production.
-
-**Première migration vers l'authentification v2 :** ces commandes de mise à jour courante ne suffisent **pas**. Si les données historiques n'ont pas été migrées (ou si `NOTESGYM_USERS` est encore utilisée), ne pas démarrer directement la nouvelle image. Suivre [le guide de migration, de sauvegarde et de retour arrière](docs/auth-v2-deployment.md) et tester la migration sur une copie distincte. Le démarrage v2 refuse les données non migrées.
+Vérifier le port, le montage /data, la connexion, les notes et les mails. Ne jamais supprimer le dossier de données ni utiliser `docker compose down -v`. Conserver les secrets hors de Git. Pour une première migration Auth v2, suivre [le guide de déploiement](docs/auth-v2-deployment.md) avant tout démarrage.
 
 ---
 
