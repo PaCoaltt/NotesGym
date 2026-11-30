@@ -1,9 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdir, mkdtemp } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+
+import { AuthStore } from "../server/auth-store.js";
+import { migrateAuth } from "../server/migrate-auth.js";
+import { legacyFixture } from "./helpers/legacy-fixture.js";
 
 const baseNote = { matiere: "Math", note: 4, coefficient: 1, annee: "My year", semestre: "Semestre 1", date: "2026-09-01" };
 async function startServer(directory, now) {
@@ -15,7 +19,7 @@ async function startServer(directory, now) {
     };
   `), "server.js"] : ["server.js"];
   const child = spawn(process.execPath, args, { cwd: process.cwd(), windowsHide: true,
-    env: { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.toUpperCase().startsWith("NOTESGYM_"))), NODE_ENV: "test", PORT: "0", NOTESGYM_DATA_DIR: directory, NOTESGYM_USERS: "first@example.invalid:test-only,second@example.invalid:test-only" }, stdio: ["ignore", "pipe", "pipe"] });
+    env: { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(NOTESGYM_|SMTP_)/i.test(key))), NODE_ENV: "test", PORT: "0", NOTESGYM_DATA_DIR: directory }, stdio: ["ignore", "pipe", "pipe"] });
   const base = await new Promise((resolve, reject) => {
     let output = ""; let errors = "";
     const timeout = setTimeout(() => { child.kill(); reject(new Error("Test server startup timed out")); }, 15000);
@@ -43,6 +47,7 @@ test("account simulation API syncs devices, consumes notes once, isolates users 
   const temporaryRoot = path.join(process.cwd(), ".notesgym-test-data");
   await mkdir(temporaryRoot, { recursive: true });
   const directory = await mkdtemp(path.join(temporaryRoot, "simulation-api-"));
+  await legacyFixture(directory, ["first@example.invalid", "second@example.invalid"]);
   let server = await startServer(directory);
   t.after(async () => { if (server) await server.stop(); });
   const a = await login(server.base, "first@example.invalid");
@@ -113,6 +118,7 @@ test("grade forecasts freeze before an exam and link atomically to an account's 
   const temporaryRoot = path.join(process.cwd(), ".notesgym-test-data");
   await mkdir(temporaryRoot, { recursive: true });
   const directory = await mkdtemp(path.join(temporaryRoot, "grade-forecast-api-"));
+  await legacyFixture(directory, ["first@example.invalid", "second@example.invalid"]);
   let server = await startServer(directory, "2026-09-10T10:00:00Z");
   t.after(async () => { if (server) await server.stop(); });
   let session = await login(server.base, "first@example.invalid");
@@ -164,4 +170,46 @@ test("grade forecasts freeze before an exam and link atomically to an account's 
   assert.equal((await request(server.base, session, noteEndpoint, "PATCH", { gradeForecastId: saved.data.id, forecastAccountId: session.user.id })).status, 200);
   assert.equal((await request(server.base, session, noteEndpoint, "DELETE")).status, 200);
   assert.deepEqual(await status(), saved.data);
+});
+
+test("a linked forecast survives auth migration and a verified email change", async t => {
+  const temporaryRoot = path.join(process.cwd(), ".notesgym-test-data");
+  await mkdir(temporaryRoot, { recursive: true });
+  const directory = await mkdtemp(path.join(temporaryRoot, "grade-forecast-migration-"));
+  const forecast = {
+    id: randomUUID(), subject: "Math", year: "My year", name: "Exam",
+    date: "2026-09-14", createdAt: "2026-09-10T10:00:00Z",
+  };
+  const note = {
+    ...baseNote, id: randomUUID(), date: forecast.date, nom_evaluation: forecast.name,
+    gradeForecastId: forecast.id, created_date: "2026-09-14T10:00:00.000Z",
+  };
+  const [owner, other] = await legacyFixture(directory, ["first@example.invalid", "second@example.invalid"], {
+    migrate: false, notes: ([user]) => [{ ...note, created_by: user.email }],
+  });
+  const forecastFile = path.join(directory, "grade-forecasts.json");
+  const forecastData = JSON.stringify([{ userId: owner.id, forecast }]);
+  await writeFile(forecastFile, forecastData);
+  await migrateAuth(directory, { apply: true, policy: "preserve-access" });
+  assert.equal(await readFile(forecastFile, "utf8"), forecastData);
+
+  const nextEmail = "next@example.invalid";
+  const afterExam = "2026-09-14T13:00:00Z";
+  const store = new AuthStore(path.join(directory, "auth.sqlite"), { now: () => Date.parse(afterExam) });
+  const emailToken = store.issue(owner.id, "email", nextEmail);
+  store.close();
+  const server = await startServer(directory, afterExam);
+  t.after(() => server.stop());
+  const endpoint = "/api/grade-forecasts";
+  const expected = [{ ...forecast, noteId: note.id, actual: note.note }];
+  const before = await login(server.base, owner.email);
+  assert.deepEqual(await request(server.base, before, endpoint), { status: 200, data: expected });
+  assert.equal((await request(server.base, before, "/api/auth/verify-email", "POST", { token: emailToken, kind: "email" })).status, 200);
+  assert.equal((await request(server.base, before, endpoint)).status, 401);
+  const after = await login(server.base, nextEmail);
+  assert.equal(after.user.id, owner.id);
+  assert.deepEqual(await request(server.base, after, endpoint), { status: 200, data: expected });
+  assert.deepEqual(await request(server.base, await login(server.base, other.email), endpoint), { status: 200, data: [] });
+  const duplicate = await request(server.base, after, "/api/notes", "POST", { ...note, forecastAccountId: owner.id });
+  assert.deepEqual(duplicate, { status: 409, data: { error: "Forecast already has a grade" } });
 });
