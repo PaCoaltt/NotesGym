@@ -8,7 +8,7 @@ import MenuPreferences from "@/components/menu/MenuPreferences";
 import MenuData from "@/components/menu/MenuData";
 import MenuHelp from "@/components/menu/MenuHelp";
 import MenuReplay from "@/components/menu/MenuReplay";
-import MenuDreamGrades from "@/components/menu/MenuDreamGrades";
+import MenuGradeSimulations from "@/components/menu/MenuGradeSimulations";
 import MenuSearch from "@/components/menu/MenuSearch";
 
 export default function HamburgerMenu(props) {
@@ -49,7 +49,7 @@ export default function HamburgerMenu(props) {
     data: <MenuData t={t} fileInputRef={fileInputRef} onExport={() => { props.onExport(); closeMenu(); }} onImport={(file) => { props.onImport(file); closeMenu(); }} onArchive={() => { props.onArchive(); closeMenu(); }} />,
     help: <MenuHelp t={t} onRedoTutorial={() => { props.onRedoTutorial(); closeMenu(); }} />,
     replay: <MenuReplay {...props} date={historyDate} onDateChange={setHistoryDate} t={replayT} />,
-    dreamGrades: <MenuDreamGrades {...props} onAddDreamNote={(subject) => { props.onAddDreamNote(subject); closeMenu(); }} />,
+    gradeSimulations: <MenuGradeSimulations {...props} onAddGradeSimulation={(subject) => { props.onAddGradeSimulation(subject); closeMenu(); }} />,
   };
 
   return <>

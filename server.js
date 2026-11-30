@@ -5,6 +5,8 @@ import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 
 import { reconcileAccountSimulationPlans, patchAccountSimulationPlans, migrateAccountSimulationPlans } from "./src/lib/analytics/accountSimulationSettings.js";
+import { buildGradeForecast, forecastCorrection, FORECAST_MODEL_VERSION, matchesForecastNote, sameForecastScope, schoolDate } from "./src/lib/analytics/gradeForecasts.js";
+import { applySubjectLinks, evaluationTime, normalizedSubject } from "./src/lib/analytics/predictiveData.js";
 import { httpError, proxyPolicy, rateLimiter, readLimitedBody, sameOrigin, securityHeaders, readPublicOrigin, webOrigin } from "./server/security.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -15,6 +17,7 @@ const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30;
 const USERS_FILE = path.join(DATA_DIR, "users.json");
 const NOTES_FILE = path.join(DATA_DIR, "notes.json");
 const SIMULATION_SETTINGS_FILE = path.join(DATA_DIR, "simulation-settings.json");
+const GRADE_FORECASTS_FILE = path.join(DATA_DIR, "grade-forecasts.json");
 const PUBLIC_DIR = path.join(__dirname, "dist");
 
 const sessions = new Map();
@@ -224,6 +227,43 @@ async function requireUser(req, res) {
   return user;
 }
 
+const ownForecasts = (records, user) => records.filter(record => record.userId === user.id).map(record => record.forecast);
+
+function withForecastResults(forecasts, notes) {
+  const linkedNotes = new Map(notes.filter(note => note.gradeForecastId).map(note => [note.gradeForecastId, note]));
+  return forecasts.map(forecast => {
+    const note = linkedNotes.get(forecast.id);
+    return { ...forecast, noteId: note?.id ?? null, actual: note?.note ?? null };
+  });
+}
+
+function readForecastTarget(body) {
+  const target = {};
+  for (const field of ["subject", "year", "name", "date"]) {
+    if (typeof body?.[field] !== "string" || !body[field].trim() || body[field].length > 160) {
+      throw httpError(400, "Invalid forecast evaluation");
+    }
+    target[field] = body[field].trim();
+  }
+  if (evaluationTime(target) == null) throw httpError(400, "Invalid forecast date");
+  return target;
+}
+
+async function validateForecastLink(note, forecastId, notes, user) {
+  if (forecastId == null || forecastId === "") return;
+  if (typeof forecastId !== "string") throw httpError(400, "Invalid forecast ID");
+  const forecasts = ownForecasts(await readJson(GRADE_FORECASTS_FILE, []), user);
+  const forecast = forecasts.find(item => item.id === forecastId);
+  if (!forecast) throw httpError(404, "Forecast not found");
+  if (!matchesForecastNote(forecast, note) || note.date > schoolDate() || !(note.created_date > forecast.createdAt)) {
+    throw httpError(409, "Grade does not match the forecast evaluation");
+  }
+  if (notes.some(other => other.created_by === user.email && other.id !== note.id && other.gradeForecastId === forecastId)) {
+    throw httpError(409, "Forecast already has a grade");
+  }
+  note.gradeForecastId = forecastId;
+}
+
 // Serialize the entire read/modify/write transaction, not just the final file write.
 let simulationSettingsQueue = Promise.resolve();
 function accountSimulationSettings(user, operation = "read", payload, requestId) {
@@ -306,6 +346,44 @@ async function handleApi(req, res, url) {
       return sendJson(res, 200, await accountSimulationSettings(user, "migrate", body.plans));
     }
 
+    if (url.pathname === "/api/grade-forecasts" && ["GET", "POST"].includes(req.method)) {
+      const user = await requireUser(req, res);
+      if (!user) return;
+      const records = await readJson(GRADE_FORECASTS_FILE, []);
+      const forecasts = ownForecasts(records, user);
+      const notes = (await readJson(NOTES_FILE, [])).filter(note => note.created_by === user.email);
+      if (req.method === "GET") return sendJson(res, 200, withForecastResults(forecasts, notes));
+
+      const body = await readBody(req);
+      if (body?.accountId !== user.id) return sendError(res, 403, "Account changed");
+      const target = readForecastTarget(body);
+      const previous = forecasts.find(forecast => sameForecastScope(forecast, target) &&
+        forecast.date === target.date && normalizedSubject(forecast.name) === normalizedSubject(target.name));
+      if (previous) return sendJson(res, 200, withForecastResults([previous], notes)[0]);
+
+      const now = new Date();
+      const today = schoolDate(now);
+      if (target.date <= today) return sendError(res, 422, "The evaluation must be in the future");
+      if (notes.some(note => matchesForecastNote(target, note) && normalizedSubject(note.nom_evaluation) === normalizedSubject(target.name))) {
+        return sendError(res, 409, "A grade already exists for this evaluation");
+      }
+      const links = Object.fromEntries(Object.entries(body.historyLinks || {}).filter(([, value]) => typeof value === "string"));
+      const raw = buildGradeForecast(applySubjectLinks(notes, links), {
+        ...target, asOf: today, useHistory: body.useHistory !== false,
+      });
+      if (!raw) return sendError(res, 422, "No dated grades for this subject");
+
+      const correction = forecastCorrection(withForecastResults(forecasts, notes), { ...target, ...raw }, today);
+      const forecast = {
+        ...target, ...raw, id: crypto.randomUUID(), createdAt: now.toISOString(), modelVersion: FORECAST_MODEL_VERSION,
+        corrected: correction.corrected, correctedInterval: correction.correctedInterval ?? null,
+        useCorrection: correction.useCorrection, correctionCount: correction.count,
+      };
+      records.push({ userId: user.id, forecast });
+      await writeJson(GRADE_FORECASTS_FILE, records);
+      return sendJson(res, 201, { ...forecast, noteId: null, actual: null });
+    }
+
     if (url.pathname === "/api/notes" && req.method === "GET") {
       const user = await requireUser(req, res);
       if (!user) return;
@@ -321,13 +399,16 @@ async function handleApi(req, res, url) {
       if (!user) return;
       const notes = await readJson(NOTES_FILE, []);
       const now = new Date().toISOString();
+      const body = await readBody(req);
+      if (body?.gradeForecastId && body.forecastAccountId !== user.id) return sendError(res, 403, "Account changed");
       const note = {
         id: crypto.randomUUID(),
-        ...validateNote(await readBody(req)),
+        ...validateNote(body),
         created_by: user.email,
         created_date: now,
         updated_date: now,
       };
+      await validateForecastLink(note, body.gradeForecastId, notes, user);
       notes.push(note);
       await writeJson(NOTES_FILE, notes);
       return sendJson(res, 201, note);
@@ -390,14 +471,21 @@ async function handleApi(req, res, url) {
       const index = notes.findIndex((note) => note.id === id && note.created_by === user.email);
       if (index === -1) return sendError(res, 404, "Note not found");
 
-      notes[index] = {
+      const body = await readBody(req);
+      const changesForecast = body != null && Object.hasOwn(body, "gradeForecastId");
+      if (changesForecast && body.forecastAccountId !== user.id) return sendError(res, 403, "Account changed");
+      const updated = {
         ...notes[index],
-        ...validateNote({ ...notes[index], ...(await readBody(req)) }),
+        ...validateNote({ ...notes[index], ...body }),
         id: notes[index].id,
         created_by: notes[index].created_by,
         created_date: notes[index].created_date,
         updated_date: new Date().toISOString(),
       };
+      const forecastId = changesForecast ? body.gradeForecastId : updated.gradeForecastId;
+      delete updated.gradeForecastId;
+      await validateForecastLink(updated, forecastId, notes, user);
+      notes[index] = updated;
       await writeJson(NOTES_FILE, notes);
       return sendJson(res, 200, notes[index]);
     }

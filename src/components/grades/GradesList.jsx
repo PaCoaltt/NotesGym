@@ -7,7 +7,7 @@ import { fr } from "date-fns/locale";
 import GradeChart from "./GradeChart";
 import { formatGrade } from "./gradeUtils";
 
-export default function GradesList({ notes, isLoading, subjectAverages, calculateAverage, onRefetch, onEdit, onDelete, onToggleSubjectExclusion, projectionMode, dreamNotes, onAddDreamNote, gradingSystem, t }) {
+export default function GradesList({ notes, isLoading, subjectAverages, calculateAverage, onRefetch, onEdit, onDelete, onToggleSubjectExclusion, projectionMode, gradeSimulations, onAddGradeSimulation, gradingSystem, t }) {
   const [expandedSubject, setExpandedSubject] = useState(null);
   
   const handleDelete = async (note) => {
@@ -54,14 +54,14 @@ export default function GradesList({ notes, isLoading, subjectAverages, calculat
   const groupedBySubject = Object.entries(subjectAverages);
 
   const calculateProjectedAverage = (subject, currentAvg, subjectNotes) => {
-    const dreamNote = dreamNotes[subject];
-    if (!dreamNote) return null;
+    const gradeSimulation = gradeSimulations[subject];
+    if (!gradeSimulation) return null;
 
     const validNotes = subjectNotes.filter(n => Number.isFinite(Number(n.note)));
     const currentTotalCoef = validNotes.reduce((sum, n) => sum + (n.coefficient || 1), 0);
     const currentTotal = parseFloat(currentAvg) * currentTotalCoef;
-    const newTotal = currentTotal + (dreamNote.note * dreamNote.coefficient);
-    const totalCoef = currentTotalCoef + dreamNote.coefficient;
+    const newTotal = currentTotal + (gradeSimulation.note * gradeSimulation.coefficient);
+    const totalCoef = currentTotalCoef + gradeSimulation.coefficient;
     return formatGrade((newTotal / totalCoef), gradingSystem);
   };
 
@@ -126,7 +126,7 @@ export default function GradesList({ notes, isLoading, subjectAverages, calculat
                     whileTap={{ scale: 0.9 }}
                     onClick={(e) => {
                       e.stopPropagation();
-                      onAddDreamNote(subject);
+                      onAddGradeSimulation(subject);
                     }}
                     className="p-2 rounded-lg"
                     style={{

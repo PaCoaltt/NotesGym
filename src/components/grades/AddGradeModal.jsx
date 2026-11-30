@@ -1,7 +1,11 @@
 import React, { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { X } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { base44 } from "@/api/base44Client";
+import { gradeForecastTranslations } from "@/components/insights/gradeForecastTranslations";
+import { gradeForecastQueryKey, useGradeForecasts } from "@/components/insights/useGradeForecasts";
+import { matchesForecastNote, schoolDate } from "@/lib/analytics/gradeForecasts";
 import NeuInput from "./NeuInput";
 import { getGradeInputConfig, normalizeGradeToSwiss, formatGrade } from "./gradeUtils";
 import ConfettiEffect from "./ConfettiEffect";
@@ -9,7 +13,7 @@ import StudiaPromoPopup from "./StudiaPromoPopup";
 
 const SYSTEM_MAX = { swiss: 6, french: 20, american: null };
 
-export default function AddGradeModal({ onClose, onSuccess, editingNote, gradingSystem, t, existingSubjects = [], excludedSubjects = [] }) {
+export default function AddGradeModal({ onClose, onSuccess, editingNote, gradingSystem, language, t, existingSubjects = [], excludedSubjects = [] }) {
   const [formData, setFormData] = useState(() => {
     if (editingNote) {
       return {
@@ -33,11 +37,35 @@ export default function AddGradeModal({ onClose, onSuccess, editingNote, grading
   const [showConfetti, setShowConfetti] = useState(false);
   const [confettiGrade, setConfettiGrade] = useState('');
   const [showStudia, setShowStudia] = useState(false);
+  const [forecastId, setForecastId] = useState(editingNote?.gradeForecastId || "");
+  const [forecastError, setForecastError] = useState(false);
+  const client = useQueryClient();
+  const { data: forecasts = [], accountId } = useGradeForecasts();
+  const forecastText = gradeForecastTranslations[language] || gradeForecastTranslations.fr;
+  const today = schoolDate();
+  const availableForecasts = forecasts.filter(forecast => forecast.date <= today &&
+    (!forecast.noteId || forecast.noteId === editingNote?.id)).sort((a, b) => b.date.localeCompare(a.date));
+
+  const selectForecast = (id) => {
+    setForecastId(id);
+    setForecastError(false);
+    const forecast = availableForecasts.find(item => item.id === id);
+    if (forecast) setFormData(previous => ({
+      ...previous, matiere: forecast.subject, annee: forecast.year, date: forecast.date, nom_evaluation: forecast.name,
+    }));
+  };
   
   const gradeConfig = getGradeInputConfig(gradingSystem);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isSubmitting) return;
+    setForecastError(false);
+    const selected = availableForecasts.find(forecast => forecast.id === forecastId);
+    if (selected && !matchesForecastNote(selected, { ...formData, annee: formData.annee.trim() })) {
+      setForecastError(true);
+      return;
+    }
     setIsSubmitting(true);
     
     try {
@@ -45,6 +73,8 @@ export default function AddGradeModal({ onClose, onSuccess, editingNote, grading
         ...formData,
         note: normalizeGradeToSwiss(formData.note, gradingSystem),
         coefficient: parseFloat(formData.coefficient),
+        gradeForecastId: forecastId || (editingNote?.gradeForecastId ? null : undefined),
+        forecastAccountId: accountId,
         // A subject-level choice is inherited by every newly added grade.
         matiere_hors_bulletin: excludedSubjects.includes(formData.matiere.trim())
       };
@@ -53,6 +83,9 @@ export default function AddGradeModal({ onClose, onSuccess, editingNote, grading
         await base44.entities.Note.update(editingNote.id, noteData);
       } else {
         await base44.entities.Note.create(noteData);
+      }
+      if (forecastId || editingNote?.gradeForecastId) {
+        void client.invalidateQueries({ queryKey: gradeForecastQueryKey(accountId) });
       }
 
       const max = SYSTEM_MAX[gradingSystem];
@@ -67,7 +100,12 @@ export default function AddGradeModal({ onClose, onSuccess, editingNote, grading
         onSuccess();
       }
     } catch (error) {
-      alert(editingNote ? "Erreur lors de la modification de la note" : "Erreur lors de l'ajout de la note");
+      if (forecastId && [404, 409].includes(error.status)) {
+        setForecastError(true);
+        void client.invalidateQueries({ queryKey: gradeForecastQueryKey(accountId) });
+      } else {
+        alert(editingNote ? "Erreur lors de la modification de la note" : "Erreur lors de l'ajout de la note");
+      }
     }
     
     setIsSubmitting(false);
@@ -121,6 +159,19 @@ export default function AddGradeModal({ onClose, onSuccess, editingNote, grading
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-5">
+          {(availableForecasts.length > 0 || forecastId) && <label className="block text-sm font-medium text-slate-700">
+            {forecastText.link}
+            <select value={forecastId} onChange={event => selectForecast(event.target.value)}
+              className="mt-1 block min-h-11 w-full rounded-xl border border-slate-300 bg-[#e0e5eb] px-3 py-2">
+              <option value="">{forecastText.none}</option>
+              {forecastId && !availableForecasts.some(forecast => forecast.id === forecastId) &&
+                <option value={forecastId} disabled>{formData.nom_evaluation || forecastText.link}</option>}
+              {availableForecasts.map(forecast => <option value={forecast.id} key={forecast.id}>
+                {forecast.subject} · {forecast.name} · {forecast.date} · {forecast.year}
+              </option>)}
+            </select>
+          </label>}
+          {forecastError && <p role="alert" className="text-sm text-red-800">{forecastText.linkError}</p>}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             <div>
               <label className="block text-sm font-medium mb-2" style={{ color: '#8a9aa8' }}>

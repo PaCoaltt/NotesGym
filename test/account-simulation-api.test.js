@@ -6,8 +6,15 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 
 const baseNote = { matiere: "Math", note: 4, coefficient: 1, annee: "My year", semestre: "Semestre 1", date: "2026-09-01" };
-async function startServer(directory) {
-  const child = spawn(process.execPath, ["server.js"], { cwd: process.cwd(), windowsHide: true,
+async function startServer(directory, now) {
+  const args = now ? ["--import", "data:text/javascript," + encodeURIComponent(`
+    const NativeDate = Date;
+    globalThis.Date = class extends NativeDate {
+      constructor(...args) { super(...(args.length ? args : [${JSON.stringify(now)}])); }
+      static now() { return NativeDate.parse(${JSON.stringify(now)}); }
+    };
+  `), "server.js"] : ["server.js"];
+  const child = spawn(process.execPath, args, { cwd: process.cwd(), windowsHide: true,
     env: { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.toUpperCase().startsWith("NOTESGYM_"))), NODE_ENV: "test", PORT: "0", NOTESGYM_DATA_DIR: directory, NOTESGYM_USERS: "first@example.invalid:test-only,second@example.invalid:test-only" }, stdio: ["ignore", "pipe", "pipe"] });
   const base = await new Promise((resolve, reject) => {
     let output = ""; let errors = "";
@@ -100,4 +107,61 @@ test("account simulation API syncs devices, consumes notes once, isolates users 
   assert.equal(restored.plans["My year"].Math.coefficient, 4);
   assert.equal(restored.plans["Imported year"].Math.remaining, 3);
   assert.equal(restored.plans["My year"].Retry.remaining, 3);
+});
+
+test("grade forecasts freeze before an exam and link atomically to an account's actual grade", async t => {
+  const temporaryRoot = path.join(process.cwd(), ".notesgym-test-data");
+  await mkdir(temporaryRoot, { recursive: true });
+  const directory = await mkdtemp(path.join(temporaryRoot, "grade-forecast-api-"));
+  let server = await startServer(directory, "2026-09-10T10:00:00Z");
+  t.after(async () => { if (server) await server.stop(); });
+  let session = await login(server.base, "first@example.invalid");
+  let other = await login(server.base, "second@example.invalid");
+  const endpoint = "/api/grade-forecasts";
+  const target = { accountId: session.user.id, subject: "Math", year: "My year", name: "Exam", date: "2026-09-14" };
+  const link = {
+    ...baseNote, note: 4.8, date: target.date, nom_evaluation: target.name, forecastAccountId: session.user.id,
+  };
+  const create = changes => request(server.base, session, endpoint, "POST", { ...target, ...changes });
+  assert.equal((await request(server.base, null, endpoint)).status, 401);
+  assert.equal((await create({})).status, 422);
+  await request(server.base, session, "/api/notes", "POST", baseNote);
+  assert.equal((await create({ date: "2026-09-10" })).status, 422);
+  assert.equal((await create({ date: "2026-09-31" })).status, 400);
+  const saved = await create({});
+  assert.equal(saved.status, 201);
+  assert.equal(saved.data.createdAt, "2026-09-10T10:00:00.000Z");
+  assert.equal(saved.data.corrected, null);
+  assert.equal(saved.data.interval.length, 2);
+  assert.deepEqual((await create({})).data, saved.data);
+  assert.deepEqual((await request(server.base, other, endpoint)).data, []);
+  const linkedGrade = { ...link, gradeForecastId: saved.data.id };
+  assert.equal((await request(server.base, session, "/api/notes", "POST", linkedGrade)).status, 409);
+
+  await server.stop();
+  server = null;
+  server = await startServer(directory, "2026-09-14T13:00:00Z");
+  session = await login(server.base, "first@example.invalid");
+  other = await login(server.base, "second@example.invalid");
+  assert.deepEqual((await request(server.base, session, endpoint)).data, [saved.data]);
+  assert.equal((await request(server.base, other, "/api/notes", "POST", linkedGrade)).status, 403);
+  assert.equal((await request(server.base, other, "/api/notes", "POST", { ...linkedGrade, forecastAccountId: other.user.id })).status, 404);
+  assert.equal((await request(server.base, session, "/api/notes", "POST", { ...linkedGrade, matiere: "French" })).status, 409);
+  const attempts = await Promise.all([
+    request(server.base, session, "/api/notes", "POST", linkedGrade),
+    request(server.base, session, "/api/notes", "POST", linkedGrade),
+  ]);
+  assert.deepEqual(attempts.map(item => item.status).sort(), [201, 409]);
+  const result = attempts.find(item => item.status === 201).data;
+  const status = async () => (await request(server.base, session, endpoint)).data[0];
+  assert.deepEqual(await status(), { ...saved.data, actual: 4.8, noteId: result.id });
+  const noteEndpoint = "/api/notes/" + result.id;
+  assert.equal((await request(server.base, session, noteEndpoint, "PATCH", { note: 5 })).status, 200);
+  assert.equal((await status()).actual, 5);
+  assert.equal((await request(server.base, session, noteEndpoint, "PATCH", { date: "2026-09-13" })).status, 409);
+  assert.equal((await request(server.base, session, noteEndpoint, "PATCH", { gradeForecastId: null, forecastAccountId: session.user.id })).status, 200);
+  assert.deepEqual(await status(), saved.data);
+  assert.equal((await request(server.base, session, noteEndpoint, "PATCH", { gradeForecastId: saved.data.id, forecastAccountId: session.user.id })).status, 200);
+  assert.equal((await request(server.base, session, noteEndpoint, "DELETE")).status, 200);
+  assert.deepEqual(await status(), saved.data);
 });

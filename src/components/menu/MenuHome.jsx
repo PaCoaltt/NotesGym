@@ -9,7 +9,7 @@ export default function MenuHome({ t, statisticsTitle, labTitle, onNavigate, onI
     <h3 className="px-1 pt-3 text-sm font-semibold uppercase tracking-wide text-[#8a9aa8]">{t.tools}</h3>
     <MenuButton icon={Search} onClick={() => onNavigate("search")}>{t.search}</MenuButton>
     <MenuButton icon={History} onClick={() => onNavigate("replay")}>{t.replay}</MenuButton>
-    <MenuButton icon={Sparkles} onClick={() => onNavigate("dreamGrades")}>{t.dreamGrades}</MenuButton>
+    <MenuButton icon={Sparkles} onClick={() => onNavigate("gradeSimulations")}>{t.gradeSimulation}</MenuButton>
     <div className="space-y-2 border-t border-[#c8ced6] pt-4">
       <MenuButton icon={Settings} onClick={() => onNavigate("preferences")} chevron>{t.preferences}</MenuButton>
       <MenuButton icon={Database} onClick={() => onNavigate("data")} chevron>{t.data}</MenuButton>

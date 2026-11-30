@@ -14,6 +14,8 @@ import SimulationCard from "@/components/insights/SimulationCard";
 import PredictiveHistoryLinks, { usePredictiveSubjectLinks } from "@/components/insights/PredictiveHistoryLinks";
 import SimulationSettings from "@/components/insights/SimulationSettings";
 import { insightsTranslations } from "@/components/insights/insightsTranslations";
+import GradeForecastForm from "@/components/insights/GradeForecastForm";
+import { gradeForecastTranslations } from "@/components/insights/gradeForecastTranslations";
 
 import { annualPredictiveData, latestSchoolYear } from "@/lib/analytics/predictiveData";
 
@@ -63,6 +65,8 @@ export default function Insights() {
       <section className="neu-card"><h2 className="text-xl font-bold text-slate-700 mb-4">{t.subjectTrends}</h2><TrendList subjects={analysis.subjects} t={t} /></section>
       <SimulationCard result={simulation} t={t} />
       <SimulationSettings subjects={analysis.subjects} settings={settings} onChange={saveSettings} onRun={() => setRunRevision(value => value + 1)} t={t} isLoading={settingsLoading} isSaving={isSaving} syncError={syncError} onRetry={retrySettings} />
+      <GradeForecastForm subjects={analysis.subjects} year={activeYear} useHistory={useHistory} historyLinks={subjectLinks.links}
+        accountId={user?.id} language={language} t={gradeForecastTranslations[language] || gradeForecastTranslations.fr} />
     </div>}
   </div></main>;
 }

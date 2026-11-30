@@ -41,6 +41,10 @@ export const base44 = {
     patch: (changes, accountId, requestId) => apiRequest("/api/simulation-settings", { method: "PATCH", keepalive: true, body: JSON.stringify({ changes, accountId, requestId }) }),
     migrate: (plans, accountId) => apiRequest("/api/simulation-settings/migrate", { method: "POST", body: JSON.stringify({ plans, accountId }) }),
   },
+  gradeForecasts: {
+    list: () => apiRequest("/api/grade-forecasts"),
+    create: (data) => apiRequest("/api/grade-forecasts", { method: "POST", body: JSON.stringify(data) }),
+  },
   entities: {
     Note: {
       list: () => apiRequest("/api/notes"),

@@ -9,7 +9,7 @@ import FilterPanel from "../components/grades/FilterPanel";
 import GradesList from "../components/grades/GradesList";
 import AddGradeModal from "../components/grades/AddGradeModal";
 import CompensationCard from "../components/grades/CompensationCard";
-import DreamNoteModal from "../components/grades/DreamNoteModal";
+import GradeSimulationModal from "../components/grades/GradeSimulationModal";
 import HamburgerMenu from "../components/grades/HamburgerMenu";
 import MobileBottomNav from "../components/grades/MobileBottomNav";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -38,9 +38,9 @@ export default function Dashboard() {
   const [editingNote, setEditingNote] = useState(null);
   const [searchTerm, setSearchTerm] = useState("");
   const [menuEnabled, setMenuEnabled] = useState(true);
-  const [dreamNotes, setDreamNotes] = useState({});
-  const [showDreamNoteModal, setShowDreamNoteModal] = useState(false);
-  const [dreamNoteSubject, setDreamNoteSubject] = useState(null);
+  const [gradeSimulations, setGradeSimulations] = useState({});
+  const [showGradeSimulationModal, setShowGradeSimulationModal] = useState(false);
+  const [gradeSimulationSubject, setGradeSimulationSubject] = useState(null);
   const [language, setLanguage] = useState(() => localStorage.getItem('notesgym_language') || 'fr');
   const [gradingSystem, setGradingSystem] = useState('swiss'); // swiss, french, american
   const [showArchiveModal, setShowArchiveModal] = useState(false);
@@ -322,11 +322,11 @@ export default function Dashboard() {
                 onSearchChange={setSearchTerm}
                 searchTerm={searchTerm}
                 subjects={subjects}
-                onAddDreamNote={(subject) => {
-                  setDreamNoteSubject(subject);
-                  setShowDreamNoteModal(true);
+                onAddGradeSimulation={(subject) => {
+                  setGradeSimulationSubject(subject);
+                  setShowGradeSimulationModal(true);
                 }}
-                dreamNotes={dreamNotes}
+                gradeSimulations={gradeSimulations}
                 language={language}
                 onLanguageChange={(nextLanguage) => { setLanguage(nextLanguage); localStorage.setItem('notesgym_language', nextLanguage); }}
                 gradingSystem={gradingSystem}
@@ -420,10 +420,10 @@ export default function Dashboard() {
           }}
           onToggleSubjectExclusion={handleSubjectReportStatus}
           projectionMode={menuEnabled}
-          dreamNotes={dreamNotes}
-          onAddDreamNote={(subject) => {
-            setDreamNoteSubject(subject);
-            setShowDreamNoteModal(true);
+          gradeSimulations={gradeSimulations}
+          onAddGradeSimulation={(subject) => {
+            setGradeSimulationSubject(subject);
+            setShowGradeSimulationModal(true);
           }}
           gradingSystem={gradingSystem}
           t={t}
@@ -438,6 +438,7 @@ export default function Dashboard() {
           {showAddModal && (
             <AddGradeModal
               editingNote={editingNote}
+              language={language}
               onClose={() => {
                 setShowAddModal(false);
                 setEditingNote(null);
@@ -471,28 +472,28 @@ export default function Dashboard() {
         {/* Tutorial */}
         <Tutorial show={showTutorial} onClose={handleTutorialClose} t={t} />
 
-        {/* Dream Note Modal */}
+        {/* Grade simulation modal */}
         <AnimatePresence>
-          {showDreamNoteModal && dreamNoteSubject && (
-            <DreamNoteModal
-              subject={dreamNoteSubject}
-              currentAverage={calculateAverage(subjectAverages[dreamNoteSubject] || [], true)}
-              currentTotalCoef={(subjectAverages[dreamNoteSubject] || []).reduce((sum, n) => sum + (n.coefficient || 1), 0)}
-              existingDreamNote={dreamNotes[dreamNoteSubject]}
+          {showGradeSimulationModal && gradeSimulationSubject && (
+            <GradeSimulationModal
+              subject={gradeSimulationSubject}
+              currentAverage={calculateAverage(subjectAverages[gradeSimulationSubject] || [], true)}
+              currentTotalCoef={(subjectAverages[gradeSimulationSubject] || []).reduce((sum, n) => sum + (n.coefficient || 1), 0)}
+              existingGradeSimulation={gradeSimulations[gradeSimulationSubject]}
               onClose={() => {
-                setShowDreamNoteModal(false);
-                setDreamNoteSubject(null);
+                setShowGradeSimulationModal(false);
+                setGradeSimulationSubject(null);
               }}
-              onSave={(dreamNote) => {
-                setDreamNotes({
-                  ...dreamNotes,
-                  [dreamNote.subject]: dreamNote
+              onSave={(gradeSimulation) => {
+                setGradeSimulations({
+                  ...gradeSimulations,
+                  [gradeSimulation.subject]: gradeSimulation
                 });
               }}
               onDelete={(subject) => {
-                const newDreamNotes = { ...dreamNotes };
-                delete newDreamNotes[subject];
-                setDreamNotes(newDreamNotes);
+                const newGradeSimulations = { ...gradeSimulations };
+                delete newGradeSimulations[subject];
+                setGradeSimulations(newGradeSimulations);
               }}
               gradingSystem={gradingSystem}
               t={t}

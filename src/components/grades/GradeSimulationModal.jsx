@@ -4,17 +4,17 @@ import { X, Sparkles } from "lucide-react";
 import NeuInput from "./NeuInput";
 import { getGradeInputConfig, normalizeGradeToSwiss, formatGrade } from "./gradeUtils";
 
-export default function DreamNoteModal({ subject, currentAverage, currentTotalCoef = 1, onClose, onSave, onDelete, existingDreamNote, gradingSystem, t }) {
-  const [dreamNote, setDreamNote] = useState(
-    existingDreamNote ? formatGrade(existingDreamNote.note, gradingSystem) : ""
+export default function GradeSimulationModal({ subject, currentAverage, currentTotalCoef = 1, onClose, onSave, onDelete, existingGradeSimulation, gradingSystem, t }) {
+  const [simulatedGrade, setSimulatedGrade] = useState(
+    existingGradeSimulation ? formatGrade(existingGradeSimulation.note, gradingSystem) : ""
   );
-  const [coefficient, setCoefficient] = useState(existingDreamNote?.coefficient || 1);
+  const [coefficient, setCoefficient] = useState(existingGradeSimulation?.coefficient || 1);
 
   const gradeConfig = getGradeInputConfig(gradingSystem);
 
   const calculateProjectedAverage = () => {
-    if (!dreamNote) return formatGrade(currentAverage, gradingSystem);
-    const noteValue = normalizeGradeToSwiss(dreamNote, gradingSystem);
+    if (!simulatedGrade) return formatGrade(currentAverage, gradingSystem);
+    const noteValue = normalizeGradeToSwiss(simulatedGrade, gradingSystem);
     const coefValue = parseFloat(coefficient);
     const currentTotal = parseFloat(currentAverage) * currentTotalCoef;
     const newTotal = currentTotal + (noteValue * coefValue);
@@ -29,10 +29,10 @@ export default function DreamNoteModal({ subject, currentAverage, currentTotalCo
   };
 
   const handleSave = () => {
-    if (!dreamNote) return;
+    if (!simulatedGrade) return;
     onSave({
       subject,
-      note: normalizeGradeToSwiss(dreamNote, gradingSystem),
+      note: normalizeGradeToSwiss(simulatedGrade, gradingSystem),
       coefficient: parseFloat(coefficient)
     });
     onClose();
@@ -67,7 +67,7 @@ export default function DreamNoteModal({ subject, currentAverage, currentTotalCo
               <Sparkles className="w-5 h-5" style={{ color: '#6a7a8a' }} />
             </div>
             <h2 className="text-2xl font-bold" style={{ color: '#5a6a7a' }}>
-              {t.dreamNote}
+              {t.gradeSimulation}
             </h2>
           </div>
           <motion.button
@@ -94,10 +94,10 @@ export default function DreamNoteModal({ subject, currentAverage, currentTotalCo
 
         <div className="space-y-5 mb-6">
           <NeuInput
-            label={t.dreamNote}
+            label={t.gradeSimulation}
             type={gradeConfig.type}
-            value={dreamNote}
-            onChange={(val) => setDreamNote(val)}
+            value={simulatedGrade}
+            onChange={(val) => setSimulatedGrade(val)}
             min={gradeConfig.min}
             max={gradeConfig.max}
             step={gradeConfig.step}
@@ -116,7 +116,7 @@ export default function DreamNoteModal({ subject, currentAverage, currentTotalCo
           />
         </div>
 
-        {dreamNote && (
+        {simulatedGrade && (
           <motion.div
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
@@ -136,12 +136,12 @@ export default function DreamNoteModal({ subject, currentAverage, currentTotalCo
         )}
 
         <div className="flex gap-3">
-          {existingDreamNote && (
+          {existingGradeSimulation && (
             <motion.button
               type="button"
               whileTap={{ scale: 0.95 }}
               onClick={() => {
-                if (confirm(t.deleteDreamNoteConfirm)) {
+                if (confirm(t.deleteGradeSimulationConfirm)) {
                   onDelete(subject);
                   onClose();
                 }
@@ -174,13 +174,13 @@ export default function DreamNoteModal({ subject, currentAverage, currentTotalCo
           <motion.button
             whileTap={{ scale: 0.95 }}
             onClick={handleSave}
-            disabled={!dreamNote}
+            disabled={!simulatedGrade}
             className="flex-1 px-6 py-3 rounded-xl font-medium transition-all"
             style={{
               backgroundColor: '#e0e5eb',
               color: '#5a6a7a',
               boxShadow: '6px 6px 12px #b8bdc4, -6px -6px 12px #ffffff',
-              opacity: !dreamNote ? 0.5 : 1
+              opacity: !simulatedGrade ? 0.5 : 1
             }}
           >
             {t.save}
