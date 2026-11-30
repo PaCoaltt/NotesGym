@@ -8,3 +8,6 @@ data
 !.env.example
 *.local
 .DS_Store
+
+# Local deployment overrides (may reference secrets)
+docker-compose.override.yml
